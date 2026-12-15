@@ -74,9 +74,16 @@ void Monitor::send(const QJsonObject &request)
     cli.write(QJsonDocument(request).toJson(QJsonDocument::Compact) + '\n');
 }
 
+void Monitor::refresh()
+{
+    if (!step && now() - lastRead >= 5) requestUsage();
+}
+
 void Monitor::requestUsage()
 {
     if (step || cli.state() != QProcess::NotRunning) return;
+    poll.stop();
+    lastRead = now();
     const auto exe = codexPath();
     pending.clear();
     step = 1;

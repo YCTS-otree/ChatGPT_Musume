@@ -1,6 +1,14 @@
 # ChatGPT Musume
 
-Windows x64 桌面原型，使用 C++20、Qt Quick 和透明 PNG。平板默认显示 Codex 用量，双击角色切换日期，再次双击返回。左键拖动，右键或 Esc 退出。立绘来自 DSH-DaFeiYu-Desktop-Pet / Andromedahk，fork 自 VK-1，经 TsukiKenga 项目取得。[素材来源和许可](THIRD_PARTY_NOTICES.md)
+Windows x64 桌宠，使用 C++20、Qt Quick 和透明 PNG。平板默认显示 Codex 用量，双击角色切换日期，再次双击返回。立绘来自 DSH-DaFeiYu-Desktop-Pet / Andromedahk，fork 自 VK-1，经 TsukiKenga 项目取得。[素材来源和许可](THIRD_PARTY_NOTICES.md)
+
+## 启动与托盘
+
+解压完整的 Windows x64 便携包，启动 `Musume/Musume.exe`。保留同目录运行库和子目录，运行桌宠无需安装 Qt、Python 或编译器。读取额度需要已登录的 Codex CLI。
+
+- 左键拖动，右键打开自绘菜单。可以刷新额度、切换平板日期、演示咖啡掉落、隐藏或退出。手动刷新至少间隔 5 秒。
+- 单击 Windows 通知区域中的 Musume 图标切换显示和隐藏，托盘右键打开相同菜单。隐藏后保留监控，选择「退出」才结束程序。若没有可用托盘，隐藏操作会禁用。
+- 菜单支持上下方向键和回车。Esc 关闭菜单，桌宠本身有焦点时 Esc 退出。
 
 ## 额度和 Credits
 
@@ -36,7 +44,7 @@ Windows x64 桌面原型，使用 C++20、Qt Quick 和透明 PNG。平板默认�
 .\run.cmd
 ```
 
-如使用其他 Qt 目录，给构建和测试脚本传入 `-QtRoot`，并为启动脚本设置 `MUSUME_QT_ROOT`。开发构建和测试输出都在 `Temp/build`。本阶段没有独立发行包。
+如使用其他 Qt 目录，给构建和测试脚本传入 `-QtRoot`，并为启动脚本设置 `MUSUME_QT_ROOT`。开发构建和测试输出都在 `Temp/build`。用 PowerShell 7 运行 `.\package.ps1 -StageOnly` 可在 Temp 下试打包。运行 `.\package.ps1` 生成版本独立的 Release 目录、ZIP 和 SHA-256 校验文件，已有版本不会被覆盖。
 
 运行 `.\run.cmd --demo` 可离线预览 17 秒。显示 DEMO 标记，依次演示额度、Credits、预警倒计时、重置与咖啡掉落。可以拖到另一侧检查翻面。演示不会读取账号、请求预警站或保存位置。
 

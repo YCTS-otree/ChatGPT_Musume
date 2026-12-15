@@ -1,4 +1,5 @@
 #include "docking.h"
+#include "desktop.h"
 #include "monitor.h"
 #include <QQuickItem>
 #include <QGuiApplication>
@@ -42,6 +43,7 @@ static void preview(QQuickItem *root)
 int main(int argc, char **argv)
 {
     QGuiApplication app(argc, argv);
+    app.setQuitOnLastWindowClosed(false);
     app.setApplicationVersion(MUSUME_VERSION);
     const bool check = app.arguments().contains("--check-ui");
     const bool measure = app.arguments().contains("--measure");
@@ -65,9 +67,15 @@ int main(int argc, char **argv)
     QSettings preferences(QSettings::IniFormat, QSettings::UserScope, "ChatGPT_Musume", "Musume");
     PetDock docking(view, dragon, check || measure || liveCheck || demo ? nullptr : &preferences);
     view.show();
+    DesktopControls desktop(view, !check && !liveCheck);
+    if (!desktop.menuWindow().rootObject()) return 5;
+    QObject::connect(&desktop, &DesktopControls::exitRequested, &app, &QCoreApplication::quit);
     Monitor monitor(view.rootObject());
     if (demo) preview(view.rootObject());
-    else if (!check) monitor.start();
+    else if (!check) {
+        QObject::connect(&desktop, &DesktopControls::refreshRequested, &monitor, &Monitor::refresh);
+        monitor.start();
+    }
     if (liveCheck) {
         QTimer::singleShot(27000, &app, [&] {
             const auto *tablet = view.rootObject()->findChild<QQuickItem *>("tablet");

@@ -9,7 +9,7 @@
 
 ## Qt
 
-桌宠动态链接 Qt 6。开发原型使用本机共享 SDK，未随仓库分发 Qt 二进制文件。
+Windows 便携包动态链接 Qt 6.8.3，包含 Qt Project 的运行库和插件。Qt 源码见 [Qt 6.8.3 源码归档](https://download.qt.io/archive/qt/6.8/6.8.3/submodules/)，许可文本见 [LGPL 3.0](licenses/LGPL-3.0-only.txt) 和 [GPL 3.0](licenses/GPL-3.0-only.txt)。可替换包内兼容的 Qt 动态库。便携包还包含 Microsoft Visual C++ x64 运行库。
 
 ## 预警数据
 

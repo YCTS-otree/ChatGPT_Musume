@@ -162,9 +162,5 @@ Image {
     TapHandler {
         onDoubleTapped: tablet.showDate = !tablet.showDate
     }
-    TapHandler {
-        acceptedButtons: Qt.RightButton
-        onTapped: pet.Window.window.close()
-    }
     Shortcut { sequence: "Escape"; onActivated: pet.Window.window.close() }
 }

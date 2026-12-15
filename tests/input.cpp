@@ -1,14 +1,26 @@
 #include "docking.h"
+#include "desktop.h"
+#include <qt_windows.h>
+#include <shellapi.h>
 #include <QGuiApplication>
 #include <QImageReader>
 #include <QQuickItem>
 #include <QQuickView>
 #include <QScreen>
 #include <QSettings>
+#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
 
 #define CHECK(expr) do { if (!(expr)) { qCritical() << __LINE__ << #expr; return 1; } } while (false)
+
+static QQuickItem *action(QQuickItem *item, const QString &name)
+{
+    if (item->objectName() == "action_" + name) return item;
+    for (auto *child : item->childItems())
+        if (auto *match = action(child, name)) return match;
+    return nullptr;
+}
 
 static void drag(QQuickView &view, QPoint target)
 {
@@ -127,7 +139,45 @@ int main(int argc, char **argv)
     CHECK(pet->property("localReset").toBool() && !pet->property("external").toBool());
     CHECK(pet->findChild<QQuickItem *>("coffee")->isVisible());
     CHECK(view.grabWindow().save("coffee-test.png"));
-    QTest::mouseClick(&view, Qt::RightButton, {}, tabletCenter());
+    DesktopControls controls(view, true);
+    auto &menu = controls.menuWindow();
+    CHECK(menu.rootObject() && controls.trayAvailable());
+    QSignalSpy quit(&controls, &DesktopControls::exitRequested);
+    QSignalSpy refresh(&controls, &DesktopControls::refreshRequested);
+    auto open = [&] {
+        QTest::mouseClick(&view, Qt::RightButton, {}, tabletCenter());
+        QTest::qWait(110);
+        return view.isVisible() && menu.isVisible() && area.contains(menu.geometry());
+    };
+    auto click = [&](const QString &name) {
+        auto *item = action(menu.rootObject(), name);
+        if (!item || !item->isEnabled()) return false;
+        QTest::mouseClick(&menu, Qt::LeftButton, {}, item->mapToScene(item->boundingRect().center()).toPoint());
+        QTest::qWait(60);
+        return !menu.isVisible();
+    };
+    auto shell = [&](UINT event) {
+        SendMessageW(reinterpret_cast<HWND>(view.winId()), WM_APP+173, 0, MAKELPARAM(event,1));
+        QTest::qWait(100);
+    };
+    CHECK(open() && quit.isEmpty());
+    CHECK(menu.grabWindow().save(QString("menu-%1.png").arg(menu.devicePixelRatio())));
+    QTest::keyClick(&menu, Qt::Key_Escape);
+    CHECK(!menu.isVisible() && view.isVisible());
+    CHECK(open() && click("date") && tablet->property("showDate").toBool());
+    CHECK(open() && click("refresh") && refresh.count() == 1);
+    CHECK(open() && click("visibility") && !view.isVisible());
+    shell(NIN_SELECT);
+    CHECK(view.isVisible());
+    shell(NIN_SELECT);
     CHECK(!view.isVisible());
+    shell(WM_CONTEXTMENU);
+    CHECK(menu.isVisible() && !menu.rootObject()->property("petVisible").toBool());
+    CHECK(click("visibility") && view.isVisible());
+    CHECK(open() && click("exit") && quit.count() == 1);
+    shell(NIN_SELECT);
+    CHECK(!view.isVisible());
+    shell(WM_CONTEXTMENU);
+    CHECK(menu.isVisible() && click("exit") && quit.count() == 2);
     return 0;
 }

@@ -10,6 +10,7 @@ public:
     explicit Monitor(QObject *panel);
     ~Monitor() override;
     void start();
+    void refresh();
     bool quotaReady = false, siteReady = false;
 private:
     void requestUsage();
@@ -28,4 +29,5 @@ private:
     QString latest;
     int step = 0, failures = 0;
     qint64 statusAt = 0;
+    qint64 lastRead = 0;
 };
