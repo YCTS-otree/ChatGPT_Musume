@@ -16,11 +16,12 @@ Image {
         readonly property point topLeft: Qt.point(1060, 699)
         readonly property point topRight: Qt.point(1413, 644)
         readonly property point bottomLeft: Qt.point(1090, 889)
-        x: topLeft.x * factor
-        y: topLeft.y * factor
+        // Image.mirror flips only the texture. Re-anchor text at the reflected top right.
+        x: pet.mirror ? pet.width - topRight.x * factor : topLeft.x * factor
+        y: (pet.mirror ? topRight.y : topLeft.y) * factor
         width: Math.hypot(topRight.x - topLeft.x, topRight.y - topLeft.y) * factor
         height: Math.hypot(bottomLeft.x - topLeft.x, bottomLeft.y - topLeft.y) * factor
-        rotation: Math.atan2(topRight.y - topLeft.y, topRight.x - topLeft.x) * 180 / Math.PI
+        rotation: (pet.mirror ? -1 : 1) * Math.atan2(topRight.y - topLeft.y, topRight.x - topLeft.x) * 180 / Math.PI
         transformOrigin: Item.TopLeft
         property bool showDate: false
         property date now: new Date()
@@ -50,10 +51,6 @@ Image {
                 color: "#f3fffb"
             }
         }
-    }
-    DragHandler {
-        target: null
-        onActiveChanged: if (active) pet.Window.window.startSystemMove()
     }
     TapHandler {
         onDoubleTapped: tablet.showDate = !tablet.showDate

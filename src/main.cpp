@@ -1,8 +1,8 @@
-#include <QBitmap>
+#include "docking.h"
 #include <QGuiApplication>
 #include <QImageReader>
 #include <QQuickView>
-#include <QScreen>
+#include <QSettings>
 #include <QTimer>
 
 int main(int argc, char **argv)
@@ -10,6 +10,7 @@ int main(int argc, char **argv)
     QGuiApplication app(argc, argv);
     app.setApplicationVersion(MUSUME_VERSION);
     const bool check = app.arguments().contains("--check-ui");
+    const bool measure = app.arguments().contains("--measure");
     QQuickWindow::setGraphicsApi(QSGRendererInterface::Software);
     QQuickView view;
     view.setTitle("Musume");
@@ -25,25 +26,16 @@ int main(int argc, char **argv)
     const QImage dragon = reader.read();
     if (dragon.isNull() || dragon.size() != view.size())
         return 2;
-    const QRegion hit(QBitmap::fromImage(dragon.createAlphaMask()));
-    view.setMask(hit);
-    auto place = [&view] {
-        const QRect area = view.screen()->availableGeometry();
-        const int gap = view.width() / 10;
-        view.setPosition(area.bottomRight() - QPoint(view.width() + gap, view.height() + gap));
-    };
-    place();
-    QObject::connect(&view, &QWindow::screenChanged, &view, [&] (QScreen *screen) {
-        if (screen && !screen->availableGeometry().intersects(view.geometry()))
-            place();
-    });
+    QSettings preferences(QSettings::IniFormat, QSettings::UserScope, "ChatGPT_Musume", "Musume");
+    PetDock docking(view, dragon, check || measure ? nullptr : &preferences);
     view.show();
-    if (app.arguments().contains("--measure")) {
+    if (measure) {
         QTimer::singleShot(30000, &app, [&] { app.exit(view.isExposed() ? 0 : 4); });
     }
     if (check) {
         QTimer::singleShot(1000, &app, [&] {
             const QImage frame = view.grabWindow();
+            const auto hit = view.mask();
             const auto center = dragon.rect().center();
             const QString path = QString("preview-%1.png").arg(view.devicePixelRatio());
             if (frame.isNull() || frame.size() != view.size() * view.devicePixelRatio()
