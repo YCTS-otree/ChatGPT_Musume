@@ -75,6 +75,7 @@ PetDock::PetDock(QQuickView &window, const QImage &art, QSettings *preferences)
     });
     observe(screen);
     apply(screen);
+    connect(&view, &QQuickWindow::afterAnimating, this, &PetDock::updateMask);
 }
 
 void PetDock::observe(QScreen *screen)
@@ -89,9 +90,32 @@ void PetDock::observe(QScreen *screen)
 void PetDock::apply(QScreen *screen)
 {
     const bool mirror = dock.edges.testFlag(Qt::RightEdge);
-    view.rootObject()->setProperty("mirror", mirror);
-    view.setMask(mirror ? mirroredMask : normalMask);
+    view.rootObject()->setProperty("animateFlip", view.isVisible());
+    view.rootObject()->setProperty("dockRight", mirror);
+    updateMask();
     view.setPosition(dock.resolve(view.size(), screen->availableGeometry()));
+}
+
+void PetDock::updateMask()
+{
+    const auto state = view.rootObject()->property("maskState").toInt();
+    if (state == maskState) return;
+    maskState = state;
+    // A fixed silhouette would clip the rotating plane and the two floating props.
+    if (state & 8) {
+        view.setMask({});
+        return;
+    }
+    QRegion mask = (state & 1) ? mirroredMask : normalMask;
+    if (state & 2) {
+        auto *gap = view.rootObject()->findChild<QQuickItem *>("gap");
+        if (gap) mask |= gap->mapRectToScene(gap->boundingRect()).toAlignedRect();
+    }
+    if (state & 4) {
+        auto *cup = view.rootObject()->findChild<QQuickItem *>("coffee");
+        if (cup) mask |= QRect(qFloor(cup->x()), 0, qCeil(cup->width()) + 1, view.height());
+    }
+    view.setMask(mask);
 }
 
 void PetDock::moveTo(QPoint cursor, bool release)

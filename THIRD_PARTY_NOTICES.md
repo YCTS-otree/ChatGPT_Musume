@@ -10,3 +10,13 @@
 ## Qt
 
 桌宠动态链接 Qt 6。开发原型使用本机共享 SDK，未随仓库分发 Qt 二进制文件。
+
+## 预警数据
+
+公开预警由 [Codex Resets](https://codex-resets.com/) 提供。预告不保证个人额度已恢复。
+
+## 咖啡素材
+
+`assets/coffee.png` 由内置 image_gen 工具生成，使用原始透明 PNG。生成提示词如下。
+
+> Create a single original collectible item sprite: one cute porcelain coffee cup full of warm cappuccino with a white foam heart, handle on right, no saucer. Match the desktop illustration's Japanese anime look: delicate dark violet contour, luminous soft white ceramic shaded pale lavender, pastel lilac band and a tiny gold four-point star, soft cel-shaded highlights, rich brown crema. Slight overhead three-quarter view so coffee is obvious. Designed to read at 64px, crisp silhouette, centered, fills 90% of a square canvas. Fully transparent background, no shadow on ground, no text, no people, no other objects or particles.

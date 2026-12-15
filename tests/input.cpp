@@ -17,7 +17,7 @@ static void drag(QQuickView &view, QPoint target)
     QTest::mousePress(&view, Qt::LeftButton, {}, grab);
     QTest::mouseMove(&view, view.mapFromGlobal(end));
     QTest::mouseRelease(&view, Qt::LeftButton, {}, view.mapFromGlobal(end));
-    QTest::qWait(60);
+    QTest::qWait(360);
 }
 
 int main(int argc, char **argv)
@@ -100,6 +100,33 @@ int main(int argc, char **argv)
     PetDock restoredDock(restored, art, &reloaded);
     CHECK(restored.rootObject()->property("mirror").toBool());
     CHECK((restored.position() - view.position()).manhattanLength() <= 2);
+    auto *pet = view.rootObject();
+    tablet->setProperty("showDate", false);
+    QVariantList rows;
+    rows << QVariantMap{{"label","5h"},{"value","78%"}} << QVariantMap{{"label","7d"},{"value","55%"}};
+    QVariantMap usage{{"plan","Pro100"},{"rows",rows},{"credits","35.75"},{"exhausted",false}};
+    pet->setProperty("usageData", usage);
+    pet->setProperty("usageState", "online");
+    pet->setProperty("forecast", QVariantMap{{"kind","scheduled"},{"until",QDateTime::currentSecsSinceEpoch()+3785}});
+    QTest::qWait(520);
+    CHECK(pet->property("hasNote").toBool());
+    CHECK(view.mask().contains(pet->findChild<QQuickItem *>("gap")->mapToScene(QPointF(67,55)).toPoint()));
+    CHECK(view.grabWindow().save("forecast-test.png"));
+    pet->setProperty("dockRight", false);
+    QTest::qWait(90);
+    CHECK(pet->property("flipping").toBool());
+    CHECK(std::abs(pet->property("face").toReal()) < 1);
+    CHECK(view.grabWindow().save("flip-test.png"));
+    QTest::qWait(300);
+    CHECK(!mirrored() && !pet->property("flipping").toBool());
+    usage["exhausted"] = true;
+    pet->setProperty("usageData", usage);
+    CHECK(QMetaObject::invokeMethod(pet, "showReset"));
+    CHECK(QMetaObject::invokeMethod(pet, "dropCoffee"));
+    QTest::qWait(1120);
+    CHECK(pet->property("localReset").toBool() && !pet->property("external").toBool());
+    CHECK(pet->findChild<QQuickItem *>("coffee")->isVisible());
+    CHECK(view.grabWindow().save("coffee-test.png"));
     QTest::mouseClick(&view, Qt::RightButton, {}, tabletCenter());
     CHECK(!view.isVisible());
     return 0;

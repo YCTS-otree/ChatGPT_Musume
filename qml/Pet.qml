@@ -7,6 +7,38 @@ Image {
     source: "../assets/gpt.png"
     sourceSize: Qt.size(width * Screen.devicePixelRatio, height * Screen.devicePixelRatio)
     smooth: true
+    property bool dockRight: false
+    property bool animateFlip: false
+    property real face: dockRight ? -1 : 1
+    Behavior on face {
+        enabled: pet.animateFlip
+        NumberAnimation { id: turn; duration: 260; easing.type: Easing.InOutSine }
+    }
+    mirror: face < 0
+    transform: Scale { origin.x: pet.width / 2; xScale: Math.abs(pet.face) }
+    readonly property bool flipping: turn.running
+    property var usageData: ({})
+    property string usageState: "connecting"
+    property var forecast: ({})
+    property double nowSeconds: Math.floor(Date.now() / 1000)
+    property bool localReset: false
+    property bool news: false
+    readonly property bool watchActive: forecast.kind === "watch" && forecast.until > nowSeconds
+    readonly property bool scheduled: forecast.kind === "scheduled"
+    readonly property bool external: !localReset && (scheduled || watchActive || news)
+    readonly property bool hasNote: localReset || external || (usageData.banked || 0) > 0
+    readonly property int maskState: flipping ? 8 : (mirror ? 1 : 0) + (hasNote ? 2 : 0) + (fall.running ? 4 : 0)
+    function dropCoffee() { fall.restart() }
+    function showReset() { localReset = true; resetLifetime.restart() }
+    function showNews() { news = true; newsLifetime.restart() }
+    Timer { id: resetLifetime; interval: 18000; onTriggered: pet.localReset = false }
+    Timer { id: newsLifetime; interval: 18000; onTriggered: pet.news = false }
+    Timer {
+        interval: 1000
+        repeat: true
+        running: true
+        onTriggered: pet.nowSeconds = Math.floor(Date.now() / 1000)
+    }
 
     // The screen corners are expressed in the original 1536 x 1024 image.
     Item {
@@ -24,32 +56,107 @@ Image {
         rotation: (pet.mirror ? -1 : 1) * Math.atan2(topRight.y - topLeft.y, topRight.x - topLeft.x) * 180 / Math.PI
         transformOrigin: Item.TopLeft
         property bool showDate: false
-        property date now: new Date()
-        Timer {
-            interval: 1000
-            repeat: true
-            running: true
-            onTriggered: tablet.now = new Date()
+        readonly property var dataView: pet.usageData
+        readonly property bool hasUsage: !!dataView.plan
+        readonly property bool credits: !!dataView.exhausted
+        readonly property var rows: dataView.rows || []
+        readonly property date now: new Date(pet.nowSeconds * 1000)
+        readonly property string heading: {
+            if (showDate) return "TODAY"
+            if (!hasUsage) return pet.usageState === "connecting" ? "CODEX" : "OFFLINE"
+            return (pet.usageState === "stale" ? "~ " : "") + dataView.plan + (credits ? " · Credits" : "")
         }
         Column {
             anchors.centerIn: parent
+            width: parent.width * 0.87
+            spacing: 1
             Text {
-                anchors.horizontalCenter: parent.horizontalCenter
-                text: tablet.showDate ? "TODAY" : "LOCAL TIME"
+                width: parent.width
+                height: tablet.height * 0.29
+                text: tablet.heading
+                textFormat: Text.PlainText
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
                 font.family: "Segoe UI"
-                font.pixelSize: Math.round(tablet.height * 0.16)
+                font.pixelSize: 13
                 font.weight: Font.Bold
-                font.letterSpacing: 1.1
-                color: "#86edd7"
+                fontSizeMode: Text.Fit
+                minimumPixelSize: 8
+                color: pet.usageState === "stale" ? "#ffd77e" : "#86edd7"
             }
             Text {
-                anchors.horizontalCenter: parent.horizontalCenter
-                text: tablet.showDate ? Qt.formatDate(tablet.now, "MM/dd") : Qt.formatTime(tablet.now, "HH:mm")
+                visible: tablet.showDate || tablet.credits || !tablet.hasUsage
+                width: parent.width
+                height: tablet.height * 0.49
+                text: tablet.showDate ? Qt.formatDate(tablet.now, "MM/dd") :
+                      tablet.credits ? tablet.dataView.credits : pet.usageState === "connecting" ? "···" : "--"
+                textFormat: Text.PlainText
                 font.family: "Segoe UI"
-                font.pixelSize: Math.round(tablet.height * 0.43)
+                font.pixelSize: 23
                 font.weight: Font.DemiBold
+                fontSizeMode: Text.Fit
+                minimumPixelSize: 8
+                elide: Text.ElideRight
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
                 color: "#f3fffb"
             }
+            Repeater {
+                model: tablet.showDate || tablet.credits ? [] : tablet.rows
+                delegate: Text {
+                    required property var modelData
+                    width: parent.width
+                    height: tablet.height * (tablet.rows.length === 1 ? 0.46 : 0.26)
+                    text: (modelData.label ? modelData.label + "  " : "") + modelData.value
+                    font.family: "Segoe UI"
+                    font.pixelSize: tablet.rows.length === 1 ? 22 : 14
+                    font.weight: Font.DemiBold
+                    fontSizeMode: Text.Fit
+                    minimumPixelSize: 9
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                    color: "#f3fffb"
+                }
+            }
+        }
+    }
+    // The empty area between horn and tail spans x=60..200, y=0..130 at this scale.
+    Item {
+        id: gap
+        objectName: "gap"
+        width: pet.width * 140 / 480
+        height: pet.height * 130 / 320
+        x: pet.mirror ? pet.width - width - pet.width / 8 : pet.width / 8
+        ResetNote {
+            id: note
+            objectName: "resetNote"
+            anchors.centerIn: parent
+            visible: pet.hasNote
+            warning: pet.external && (pet.scheduled || pet.watchActive)
+            predicted: pet.watchActive && !pet.scheduled
+            fromSite: pet.external
+            demo: pet.usageState === "demo"
+            seconds: (pet.forecast.until || 0) - pet.nowSeconds
+            banked: pet.usageData.banked || 0
+            confirmed: pet.localReset
+        }
+    }
+    Image {
+        id: coffee
+        objectName: "coffee"
+        visible: fall.running
+        source: visible ? "../assets/coffee.png" : ""
+        sourceSize: Qt.size(176,176)
+        width: gap.width * 0.58
+        height: width
+        x: gap.x + (gap.width - width) / 2
+        cache: false
+        SequentialAnimation {
+            id: fall
+            PropertyAction { target: coffee; property: "opacity"; value: 1 }
+            NumberAnimation { target: coffee; property: "y"; from: -coffee.height; to: pet.height - coffee.height; duration: 1050; easing.type: Easing.OutBounce }
+            PauseAnimation { duration: 1900 }
+            NumberAnimation { target: coffee; property: "opacity"; to: 0; duration: 450 }
         }
     }
     TapHandler {

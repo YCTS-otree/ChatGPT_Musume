@@ -25,6 +25,8 @@ private:
     bool eventFilter(QObject *, QEvent *event) override;
     void observe(QScreen *screen);
     void apply(QScreen *screen);
+    void updateMask();
+    int maskState = -1;
     void moveTo(QPoint cursor, bool release);
 
     QQuickView &view;
