@@ -8,12 +8,30 @@ Item {
     property string stateLabel: "connecting"
     property int currentRow: -1
     signal activateAction(string action)
+    signal resizeRequested(int height)
+    property int preferredHeightPx
+    property int actualHeightPx
+    property int minHeightPx
+    property int maxHeightPx
+    property int defaultHeightPx
+    readonly property var sizes: {
+        const choices = [128, 192, 256, 384, 512].filter(h => h <= maxHeightPx)
+        for (const h of [maxHeightPx, 320, 96, 160, 224, 112, 144]) {
+            if (choices.length === 5) break
+            if (h >= minHeightPx && h <= maxHeightPx && !choices.includes(h)) choices.push(h)
+        }
+        return choices.sort((a,b) => a-b)
+    }
+    function resetEditor() {
+        custom.text = String(actualHeightPx)
+        custom.deselect()
+    }
     readonly property var actions: ["refresh", "date", "demo", "visibility", "exit"]
     readonly property var labels: ["立即刷新额度", showDate ? "显示额度" : "显示日期", "演示咖啡掉落",
                                    petVisible ? "隐藏桌宠" : "显示桌宠", "退出"]
     readonly property int inset: 10
     readonly property int padding: 6
-    width: 214 + inset * 2
+    width: 252 + inset * 2
     height: entries.height + 2 * (padding + inset)
     focus: true
 
@@ -88,6 +106,150 @@ Item {
                         font.family: "Microsoft YaHei UI"
                         font.pixelSize: 11
                     }
+                }
+            }
+            Column {
+                id: sizePanel
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: parent.width - 20
+                spacing: 7
+                Item {
+                    width: parent.width
+                    height: sizeHeader.implicitHeight
+                    Text {
+                        id: sizeHeader
+                        font.family: "Microsoft YaHei UI"
+                        font.pixelSize: 12
+                        color: "#53638a"
+                        text: "桌宠高度 · " + menu.actualHeightPx + " px"
+                    }
+                    Text {
+                        objectName: "action_defaultSize"
+                        anchors.right: parent.right
+                        text: "恢复默认"
+                        color: restoreArea.containsMouse ? "#203170" : "#6475a7"
+                        font.family: sizeHeader.font.family
+                        font.pixelSize: sizeHeader.font.pixelSize
+                        MouseArea {
+                            id: restoreArea
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: menu.resizeRequested(menu.defaultHeightPx)
+                        }
+                    }
+                }
+                Row {
+                    id: presets
+                    width: parent.width
+                    spacing: 5
+                    Repeater {
+                        model: menu.sizes
+                        Rectangle {
+                            required property int modelData
+                            objectName: "action_size" + modelData
+                            readonly property bool selected: menu.actualHeightPx === modelData
+                            width: (presets.width - (menu.sizes.length - 1) * presets.spacing) / menu.sizes.length
+                            height: 26
+                            radius: height / 2
+                            color: selected ? "#203170" : chipMouse.containsMouse ? "#eaf0ff" : "#f6f8ff"
+                            border.color: selected ? "#203170" : "#d4dbee"
+                            Text {
+                                anchors.centerIn: parent
+                                font.family: "Segoe UI"
+                                font.pixelSize: 12
+                                font.weight: Font.DemiBold
+                                text: parent.modelData
+                                color: parent.selected ? "white" : "#203170"
+                            }
+                            MouseArea {
+                                id: chipMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: menu.resizeRequested(parent.modelData)
+                            }
+                        }
+                    }
+                }
+                Row {
+                    width: parent.width
+                    spacing: 8
+                    Text {
+                        id: customLabel
+                        text: "自定义"
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: "#203170"
+                        font.family: sizeHeader.font.family
+                        font.pixelSize: 13
+                    }
+                    Rectangle {
+                        width: parent.width - customLabel.width - applyButton.width - parent.spacing * 2
+                        height: 28
+                        radius: 6
+                        color: "#fbfcff"
+                        border.color: !custom.validSize ? "#bd4660" : custom.activeFocus ? "#465fb1" : "#cbd4ec"
+                        TextInput {
+                            id: custom
+                            objectName: "sizeInput"
+                            anchors.left: parent.left
+                            anchors.leftMargin: 10
+                            anchors.right: suffix.left
+                            anchors.verticalCenter: parent.verticalCenter
+                            activeFocusOnTab: true
+                            selectByMouse: true
+                            color: "#203170"
+                            font.family: "Segoe UI"
+                            font.pixelSize: 14
+                            maximumLength: 4
+                            validator: RegularExpressionValidator { regularExpression: /[0-9]{0,4}/ }
+                            readonly property bool validSize: text.length > 0 && Number(text) >= menu.minHeightPx && Number(text) <= menu.maxHeightPx
+                            onActiveFocusChanged: if (activeFocus) menu.currentRow = -1
+                            Keys.onReturnPressed: if (validSize) menu.resizeRequested(Number(text))
+                            Keys.onEnterPressed: if (validSize) menu.resizeRequested(Number(text))
+                        }
+                        Text {
+                            id: suffix
+                            anchors.right: parent.right
+                            anchors.rightMargin: 9
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "px"
+                            color: "#707d9f"
+                            font.pixelSize: 12
+                        }
+                    }
+                    Rectangle {
+                        id: applyButton
+                        objectName: "action_applySize"
+                        width: applyLabel.implicitWidth + 28
+                        height: 28
+                        radius: 6
+                        enabled: custom.validSize
+                        color: !enabled ? "#aeb6cf" : applyMouse.containsMouse ? "#354c98" : "#203170"
+                        Text {
+                            id: applyLabel
+                            anchors.centerIn: parent
+                            color: "white"
+                            text: "应用"
+                            font.family: sizeHeader.font.family
+                            font.pixelSize: 12
+                        }
+                        MouseArea {
+                            id: applyMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: menu.resizeRequested(Number(custom.text))
+                        }
+                    }
+                }
+                Text {
+                    font.family: sizeHeader.font.family
+                    font.pixelSize: 11
+                    color: custom.validSize ? "#707d9f" : "#bd4660"
+                    text: !custom.validSize ? "请输入 " + menu.minHeightPx + "–" + menu.maxHeightPx + " 的整数" :
+                          menu.actualHeightPx < menu.preferredHeightPx ? "本屏上限 " + menu.maxHeightPx + " px · 原设 " + menu.preferredHeightPx + " px" :
+                          menu.minHeightPx + "–" + menu.maxHeightPx + " px · 桌宠短边 ≤ 屏幕短边 25%"
                 }
             }
             Repeater {

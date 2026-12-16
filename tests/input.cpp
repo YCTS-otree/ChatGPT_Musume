@@ -4,6 +4,7 @@
 #include <shellapi.h>
 #include <QGuiApplication>
 #include <QImageReader>
+#include <QJSValue>
 #include <QQuickItem>
 #include <QQuickView>
 #include <QScreen>
@@ -12,7 +13,7 @@
 #include <QTemporaryDir>
 #include <QTest>
 
-#define CHECK(expr) do { if (!(expr)) { qCritical() << __LINE__ << #expr; return 1; } } while (false)
+#define CHECK(expr) do { if (!(expr)) { fprintf(stderr, "Line %d: %s\n", __LINE__, #expr); return 1; } } while (false)
 
 static QQuickItem *action(QQuickItem *item, const QString &name)
 {
@@ -36,6 +37,19 @@ int main(int argc, char **argv)
 {
     QGuiApplication app(argc, argv);
     QQuickWindow::setGraphicsApi(QSGRendererInterface::Software);
+    CHECK(PetDock::fitSize(1200, QSize(3840,2160)) == QSize(810,540));
+    CHECK(PetDock::fitSize(1200, QSize(800,1000)) == QSize(300,200));
+    CHECK(PetDock::fitSize(512, QSize(1280,400)) == QSize(150,100));
+    CHECK(PetDock::fitSize(320, QSize(1920,1080), QSize(1920,1040)) == QSize(405,270));
+    CHECK(PetDock::fitSize(320, QSize(1083,1920)) == QSize(405,270));
+    CHECK(PetDock::fitSize(320, QSize(1200,1600), QSize(900,220)) == QSize(330,220));
+    CHECK(PetDock::fitSize(320, QSize(2560,1440)) == QSize(480,320));
+    for (const QSize display : {QSize(1920,1080), QSize(1080,1920), QSize(1366,768), QSize(1440,2560)}) {
+        const auto maximum = PetDock::fitSize(1200, display);
+        const int quarter = qMin(display.width(), display.height()) / 4;
+        CHECK(qMin(maximum.width(), maximum.height()) == quarter);
+        CHECK(qMax(maximum.width(), maximum.height()) > quarter);
+    }
 
     // Negative origins, taskbar insets, strict quarter boundaries and corners.
     const QRect work(-1920, 40, 1920, 1000);
@@ -63,7 +77,6 @@ int main(int argc, char **argv)
     view.setSource(source);
     CHECK(view.rootObject());
     QImageReader reader(source.resolved(QUrl("../assets/gpt.png")).toLocalFile());
-    reader.setScaledSize(view.size());
     const QImage art = reader.read();
     CHECK(!art.isNull());
     PetDock docking(view, art, &settings);
@@ -122,7 +135,8 @@ int main(int argc, char **argv)
     pet->setProperty("forecast", QVariantMap{{"kind","scheduled"},{"until",QDateTime::currentSecsSinceEpoch()+3785}});
     QTest::qWait(520);
     CHECK(pet->property("hasNote").toBool());
-    CHECK(view.mask().contains(pet->findChild<QQuickItem *>("gap")->mapToScene(QPointF(67,55)).toPoint()));
+    auto *testGap = pet->findChild<QQuickItem *>("gap");
+    CHECK(view.mask().contains(testGap->mapToScene(testGap->boundingRect().center()).toPoint()));
     CHECK(view.grabWindow().save("forecast-test.png"));
     pet->setProperty("dockRight", false);
     QTest::qWait(90);
@@ -139,7 +153,7 @@ int main(int argc, char **argv)
     CHECK(pet->property("localReset").toBool() && !pet->property("external").toBool());
     CHECK(pet->findChild<QQuickItem *>("coffee")->isVisible());
     CHECK(view.grabWindow().save("coffee-test.png"));
-    DesktopControls controls(view, true);
+    DesktopControls controls(view, docking, true);
     auto &menu = controls.menuWindow();
     CHECK(menu.rootObject() && controls.trayAvailable());
     QSignalSpy quit(&controls, &DesktopControls::exitRequested);
@@ -164,6 +178,64 @@ int main(int argc, char **argv)
     CHECK(menu.grabWindow().save(QString("menu-%1.png").arg(menu.devicePixelRatio())));
     QTest::keyClick(&menu, Qt::Key_Escape);
     CHECK(!menu.isVisible() && view.isVisible());
+    const auto screenSize = view.screen()->size();
+    const int limit = docking.heightLimit();
+    CHECK(limit <= qMin(screenSize.width(), screenSize.height()) / 4);
+    const auto verifySize = [&](int h) {
+        const QSize wanted = PetDock::fitSize(h, screenSize, area.size());
+        auto *gap = pet->findChild<QQuickItem *>("gap");
+        const QPoint badge = gap->mapToScene(gap->boundingRect().center()).toPoint();
+        return docking.preferredHeight() == h && view.size() == wanted && view.height() <= limit &&
+               pet->size().toSize() == wanted && mirrored() &&
+               qAbs(area.right() - view.geometry().right()) <= 1 &&
+               view.mask().contains(badge) &&
+               view.mask().contains(tabletCenter()) && !view.mask().contains(QPoint(0,0));
+    };
+    CHECK(open() && click("size128"));
+    QTest::qWait(350);
+    CHECK(verifySize(128));
+    CHECK(view.grabWindow().save("small-pet.png"));
+    CHECK(open());
+    CHECK(menu.grabWindow().save("selected-height.png"));
+    CHECK(menu.rootObject()->property("maxHeightPx").toInt() == limit);
+    const auto sizes = menu.rootObject()->property("sizes").value<QJSValue>().toVariant().toList();
+    CHECK(!sizes.isEmpty() && sizes.size() <= 5);
+    for (const auto &value : sizes) {
+        const int h = value.toInt();
+        CHECK(h >= PetDock::minHeight && h <= limit);
+        if (!menu.isVisible()) CHECK(open());
+        CHECK(click("size" + QString::number(h)) && verifySize(h));
+    }
+    auto *input = menu.rootObject()->findChild<QQuickItem *>("sizeInput");
+    CHECK(input);
+    auto typeHeight = [&](int value) {
+        QTest::mouseClick(&menu, Qt::LeftButton, {}, input->mapToScene(input->boundingRect().center()).toPoint());
+        QTest::keyClick(&menu, Qt::Key_A, Qt::ControlModifier);
+        for (auto c : QString::number(value)) QTest::keyClick(&menu, Qt::Key(Qt::Key_0 + c.digitValue()));
+        return input->property("text").toString() == QString::number(value);
+    };
+    CHECK(open() && typeHeight(95) && !click("applySize"));
+    CHECK(typeHeight(limit+1) && !click("applySize") && menu.isVisible());
+    CHECK(typeHeight(96) && click("applySize") && verifySize(96));
+    const int customHeight = qMin(333, limit - 1);
+    CHECK(open() && typeHeight(customHeight));
+    QTest::keyClick(&menu, Qt::Key_Return);
+    QTest::qWait(120);
+    CHECK(!menu.isVisible() && verifySize(customHeight));
+    CHECK(view.grabWindow().save("custom-pet.png"));
+    settings.sync();
+    QSettings persisted(settings.fileName(), QSettings::IniFormat);
+    QQuickView resized;
+    resized.setSource(source);
+    PetDock resizedDock(resized, art, &persisted);
+    CHECK(resizedDock.preferredHeight() == customHeight && resized.size() == view.size());
+    CHECK(open() && typeHeight(limit) && click("applySize") && verifySize(limit));
+    docking.setHeight(1200);
+    CHECK(verifySize(1200));
+    CHECK(view.grabWindow().save("fit-pet.png"));
+    CHECK(open() && menu.rootObject()->property("preferredHeightPx").toInt() == 1200);
+    CHECK(menu.rootObject()->property("actualHeightPx").toInt() == view.height());
+    CHECK(click("defaultSize") && verifySize(320));
     CHECK(open() && click("date") && tablet->property("showDate").toBool());
     CHECK(open() && click("refresh") && refresh.count() == 1);
     CHECK(open() && click("visibility") && !view.isVisible());
@@ -173,7 +245,10 @@ int main(int argc, char **argv)
     CHECK(!view.isVisible());
     shell(WM_CONTEXTMENU);
     CHECK(menu.isVisible() && !menu.rootObject()->property("petVisible").toBool());
+    CHECK(click("size128") && !view.isVisible() && docking.preferredHeight() == 128);
+    shell(WM_CONTEXTMENU);
     CHECK(click("visibility") && view.isVisible());
+    CHECK(verifySize(128));
     CHECK(open() && click("exit") && quit.count() == 1);
     shell(NIN_SELECT);
     CHECK(!view.isVisible());

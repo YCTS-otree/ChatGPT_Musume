@@ -3,7 +3,6 @@
 #include "monitor.h"
 #include <QQuickItem>
 #include <QGuiApplication>
-#include <QImageReader>
 #include <QQuickView>
 #include <QSettings>
 #include <QTimer>
@@ -59,15 +58,13 @@ int main(int argc, char **argv)
         return 1;
 
     // Build the input region in logical pixels from the same silhouette as the view.
-    QImageReader reader(":/assets/gpt.png");
-    reader.setScaledSize(view.size());
-    const QImage dragon = reader.read();
-    if (dragon.isNull() || dragon.size() != view.size())
-        return 2;
+    QImage dragon(":/assets/gpt.png");
+    if (dragon.isNull()) return 2;
     QSettings preferences(QSettings::IniFormat, QSettings::UserScope, "ChatGPT_Musume", "Musume");
     PetDock docking(view, dragon, check || measure || liveCheck || demo ? nullptr : &preferences);
+    dragon = {};
     view.show();
-    DesktopControls desktop(view, !check && !liveCheck);
+    DesktopControls desktop(view, docking, !check && !liveCheck);
     if (!desktop.menuWindow().rootObject()) return 5;
     QObject::connect(&desktop, &DesktopControls::exitRequested, &app, &QCoreApplication::quit);
     Monitor monitor(view.rootObject());
@@ -91,7 +88,7 @@ int main(int argc, char **argv)
         QTimer::singleShot(1000, &app, [&] {
             const QImage frame = view.grabWindow();
             const auto hit = view.mask();
-            const auto center = dragon.rect().center();
+            const auto center = QRect(QPoint(), view.size()).center();
             const QString path = QString("preview-%1.png").arg(view.devicePixelRatio());
             if (frame.isNull() || frame.size() != view.size() * view.devicePixelRatio()
                 || !frame.save(path) || !hit.contains(center) || hit.contains({0, 0})

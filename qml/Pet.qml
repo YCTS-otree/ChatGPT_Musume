@@ -5,7 +5,10 @@ Image {
     width: 480
     height: width * 1024 / 1536
     source: "../assets/gpt.png"
-    sourceSize: Qt.size(width * Screen.devicePixelRatio, height * Screen.devicePixelRatio)
+    sourceSize: Qt.size(Math.min(1536, width * Screen.devicePixelRatio),
+                        Math.min(1024, height * Screen.devicePixelRatio))
+    cache: false
+    readonly property real artScale: height / 320
     smooth: true
     property bool dockRight: false
     property bool animateFlip: false
@@ -51,8 +54,9 @@ Image {
         // Image.mirror flips only the texture. Re-anchor text at the reflected top right.
         x: pet.mirror ? pet.width - topRight.x * factor : topLeft.x * factor
         y: (pet.mirror ? topRight.y : topLeft.y) * factor
-        width: Math.hypot(topRight.x - topLeft.x, topRight.y - topLeft.y) * factor
-        height: Math.hypot(bottomLeft.x - topLeft.x, bottomLeft.y - topLeft.y) * factor
+        width: Math.hypot(topRight.x - topLeft.x, topRight.y - topLeft.y) * 320 / 1024
+        height: Math.hypot(bottomLeft.x - topLeft.x, bottomLeft.y - topLeft.y) * 320 / 1024
+        scale: pet.artScale
         rotation: (pet.mirror ? -1 : 1) * Math.atan2(topRight.y - topLeft.y, topRight.x - topLeft.x) * 180 / Math.PI
         transformOrigin: Item.TopLeft
         property bool showDate: false
@@ -131,6 +135,7 @@ Image {
             id: note
             objectName: "resetNote"
             anchors.centerIn: parent
+            scale: pet.artScale
             visible: pet.hasNote
             warning: pet.external && (pet.scheduled || pet.watchActive)
             predicted: pet.watchActive && !pet.scheduled
@@ -146,15 +151,17 @@ Image {
         objectName: "coffee"
         visible: fall.running
         source: visible ? "../assets/coffee.png" : ""
-        sourceSize: Qt.size(176,176)
+        sourceSize: Qt.size(width * Screen.devicePixelRatio, height * Screen.devicePixelRatio)
         width: gap.width * 0.58
         height: width
         x: gap.x + (gap.width - width) / 2
+        property real progress: 0
+        y: progress * pet.height - height
         cache: false
         SequentialAnimation {
             id: fall
             PropertyAction { target: coffee; property: "opacity"; value: 1 }
-            NumberAnimation { target: coffee; property: "y"; from: -coffee.height; to: pet.height - coffee.height; duration: 1050; easing.type: Easing.OutBounce }
+            NumberAnimation { target: coffee; property: "progress"; from: 0; to: 1; duration: 1050; easing.type: Easing.OutBounce }
             PauseAnimation { duration: 1900 }
             NumberAnimation { target: coffee; property: "opacity"; to: 0; duration: 450 }
         }

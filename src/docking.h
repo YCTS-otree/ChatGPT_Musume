@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QImage>
 #include <QPoint>
 #include <QRegion>
 #include <QObject>
@@ -20,11 +21,19 @@ struct DockPosition {
 class PetDock final : public QObject {
 public:
     PetDock(QQuickView &view, const QImage &art, QSettings *settings = nullptr);
+    static constexpr int minHeight = 96;
+    static constexpr int maxHeight = 1200;
+    static constexpr int defaultHeight = 320;
+    static QSize fitSize(int height, QSize screenSize, QSize available = {});
+    int heightLimit() const;
+    int preferredHeight() const { return preferred; }
+    void setHeight(int height);
 
 private:
     bool eventFilter(QObject *, QEvent *event) override;
     void observe(QScreen *screen);
     void apply(QScreen *screen);
+    void resizeAt(QPoint pos, QSize size);
     void updateMask();
     int maskState = -1;
     void moveTo(QPoint cursor, bool release);
@@ -32,11 +41,15 @@ private:
     QQuickView &view;
     QSettings *settings;
     DockPosition dock;
+    int preferred = defaultHeight;
+    QImage alpha;
+    QSize maskSize;
     QRegion normalMask;
     QRegion mirroredMask;
     QMetaObject::Connection workAreaChanged;
+    QMetaObject::Connection screenSizeChanged;
     QPoint pressPoint;
-    QPoint grabOffset;
+    QPointF grabFraction;
     bool pressed = false;
     bool dragging = false;
 };

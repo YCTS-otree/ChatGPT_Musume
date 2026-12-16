@@ -7,6 +7,7 @@
 #include <QQuickView>
 #include <QScreen>
 #include <QSettings>
+#include <algorithm>
 
 namespace {
 QPoint clampPosition(QPoint pos, QSize size, QRect area)
@@ -49,12 +50,13 @@ QPoint DockPosition::resolve(QSize size, QRect area) const
 }
 
 PetDock::PetDock(QQuickView &window, const QImage &art, QSettings *preferences)
-    : view(window), settings(preferences),
-      normalMask(QBitmap::fromImage(art.createAlphaMask())),
-      mirroredMask(QTransform(-1, 0, 0, 1, art.width(), 0).map(normalMask))
+    : view(window), settings(preferences), alpha(art.convertToFormat(QImage::Format_Alpha8))
 {
+    view.setResizeMode(QQuickView::SizeRootObjectToView);
     QScreen *screen = view.screen();
     if (settings) {
+        const int h = settings->value("appearance/height", defaultHeight).toInt();
+        if (h >= minHeight && h <= maxHeight) preferred = h;
         const auto name = settings->value("dock/screen").toString();
         for (auto *candidate : QGuiApplication::screens()) {
             if (candidate->name() == name) {
@@ -78,22 +80,74 @@ PetDock::PetDock(QQuickView &window, const QImage &art, QSettings *preferences)
     connect(&view, &QQuickWindow::afterAnimating, this, &PetDock::updateMask);
 }
 
+QSize PetDock::fitSize(int height, QSize screenSize, QSize available)
+{
+    // For the 3:2 pet, height is its short side. The long side may exceed this limit.
+    const int shortSideLimit = qMin(screenSize.width(), screenSize.height()) / 4;
+    if (!available.isValid()) available = screenSize;
+    const int h = qMax(1, std::min({height, maxHeight, shortSideLimit, available.height(), available.width() * 2 / 3}));
+    return {(3 * h + 1) / 2, h};
+}
+
+int PetDock::heightLimit() const
+{
+    auto *screen = view.screen();
+    return fitSize(maxHeight, screen->size(), screen->availableSize()).height();
+}
+
+void PetDock::setHeight(int height)
+{
+    if (height < minHeight || height > maxHeight || height == preferred) return;
+    preferred = height;
+    const QRect area = view.screen()->availableGeometry();
+    const QSize size = fitSize(height, view.screen()->size(), area.size());
+    // Keep the pet centred on each unpinned axis. Snapped axes are resolved below.
+    dock.offset = view.position() - area.topLeft()
+                + QPoint((view.width() - size.width()) / 2, (view.height() - size.height()) / 2);
+    apply(view.screen());
+    if (settings) {
+        settings->setValue("appearance/height", preferred);
+        settings->setValue("dock/offset", dock.offset);
+    }
+}
+
 void PetDock::observe(QScreen *screen)
 {
     disconnect(workAreaChanged);
-    workAreaChanged = connect(screen, &QScreen::availableGeometryChanged, this, [this, screen] {
+    disconnect(screenSizeChanged);
+    const auto refit = [this, screen] {
         if (!dragging)
             apply(screen);
-    });
+    };
+    workAreaChanged = connect(screen, &QScreen::availableGeometryChanged, this, refit);
+    screenSizeChanged = connect(screen, &QScreen::geometryChanged, this, refit);
 }
 
 void PetDock::apply(QScreen *screen)
 {
+    const QRect area = screen->availableGeometry();
+    const QSize size = fitSize(preferred, screen->size(), area.size());
     const bool mirror = dock.edges.testFlag(Qt::RightEdge);
     view.rootObject()->setProperty("animateFlip", view.isVisible());
     view.rootObject()->setProperty("dockRight", mirror);
+    resizeAt(dock.resolve(size, area), size);
+}
+
+void PetDock::resizeAt(QPoint pos, QSize size)
+{
+    view.setGeometry(QRect(pos, size));
+    if (maskSize != size) {
+        // Windows may deliver the resize event later. Resolve child geometry before
+        // caching the mask for the new badge and coffee positions.
+        view.rootObject()->setSize(size);
+        const QImage scaled = alpha.scaled(size, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)
+                                  .convertToFormat(QImage::Format_ARGB32_Premultiplied);
+        normalMask = QRegion(QBitmap::fromImage(scaled.createAlphaMask()));
+        mirroredMask = QTransform(-1, 0, 0, 1, size.width(), 0).map(normalMask);
+        maskSize = size;
+        maskState = -1;
+    }
     updateMask();
-    view.setPosition(dock.resolve(view.size(), screen->availableGeometry()));
 }
 
 void PetDock::updateMask()
@@ -130,12 +184,16 @@ void PetDock::moveTo(QPoint cursor, bool release)
     if (!screen)
         screen = view.screen();
     const QRect area = screen->availableGeometry();
-    const QPoint pos = cursor - grabOffset;
+    const QSize size = fitSize(preferred, screen->size(), area.size());
+    const QPoint pos = cursor - QPoint(qRound(grabFraction.x() * size.width()),
+                                       qRound(grabFraction.y() * size.height()));
     if (!release) {
-        view.setPosition(clampPosition(pos, view.size(), area));
+        const auto target = clampPosition(pos, size, area);
+        if (size != view.size()) resizeAt(target, size);
+        else view.setPosition(target);
         return;
     }
-    dock = DockPosition::fromDrop(pos, view.size(), area);
+    dock = DockPosition::fromDrop(pos, size, area);
     apply(screen);
     dragging = false;
     if (settings) {
@@ -153,7 +211,8 @@ bool PetDock::eventFilter(QObject *, QEvent *event)
         if (mouse->button() == Qt::LeftButton) {
             pressed = true;
             pressPoint = mouse->globalPosition().toPoint();
-            grabOffset = pressPoint - view.position();
+            const auto offset = pressPoint - view.position();
+            grabFraction = QPointF(double(offset.x()) / view.width(), double(offset.y()) / view.height());
         }
         break;
     }

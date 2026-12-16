@@ -1,4 +1,5 @@
 #include "desktop.h"
+#include "docking.h"
 
 #include <QGuiApplication>
 #include <QCursor>
@@ -22,15 +23,18 @@ NOTIFYICONDATAW trayData(QWindow &view)
 }
 }
 
-DesktopControls::DesktopControls(QQuickView &pet, bool enableTray)
-    : view(pet), menu(pet.engine(), nullptr)
+DesktopControls::DesktopControls(QQuickView &pet, PetDock &dock, bool enableTray)
+    : view(pet), docking(dock), menu(pet.engine(), nullptr)
 {
     menu.setFlags(Qt::Popup | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint);
     menu.setColor(Qt::transparent);
     menu.setTitle("Musume Menu");
     menu.setSource(view.source().resolved(QUrl("PetMenu.qml")));
-    if (menu.rootObject())
+    if (menu.rootObject()) {
         connect(menu.rootObject(), SIGNAL(activateAction(QString)), this, SLOT(selectAction(QString)));
+        connect(menu.rootObject(), SIGNAL(resizeRequested(int)), this, SLOT(resizePet(int)));
+        menu.rootObject()->setProperty("defaultHeightPx", PetDock::defaultHeight);
+    }
     connect(&menu, &QWindow::activeChanged, this, [this] {
         if (!menu.isActive()) menu.hide();
     });
@@ -115,6 +119,12 @@ void DesktopControls::openMenu(QPoint position)
     panel->setProperty("canHide", registered);
     panel->setProperty("stateLabel", view.rootObject()->property("usageState"));
     panel->setProperty("currentRow", -1);
+    const int limit = docking.heightLimit();
+    panel->setProperty("minHeightPx", qMin(PetDock::minHeight, limit));
+    panel->setProperty("maxHeightPx", limit);
+    panel->setProperty("preferredHeightPx", docking.preferredHeight());
+    panel->setProperty("actualHeightPx", view.height());
+    QMetaObject::invokeMethod(panel, "resetEditor");
     const auto size = menu.size();
     const int x = qBound(area.left(), position.x(), qMax(area.left(), area.right()+1-size.width()));
     const int y = qBound(area.top(), position.y(), qMax(area.top(), area.bottom()+1-size.height()));
@@ -124,6 +134,12 @@ void DesktopControls::openMenu(QPoint position)
     SetForegroundWindow(reinterpret_cast<HWND>(menu.winId()));
     menu.requestActivate();
     panel->forceActiveFocus();
+}
+
+void DesktopControls::resizePet(int height)
+{
+    menu.hide();
+    docking.setHeight(height);
 }
 
 void DesktopControls::toggleVisible()
