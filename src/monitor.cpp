@@ -123,6 +123,9 @@ void Monitor::receive()
             if (!current) return finishUsage(false);
             const auto reward = previous ? compareUsage(*previous, *current) : Reward{};
             root->setProperty("usageData", current->display());
+            if (reward.spent > 0)
+                QMetaObject::invokeMethod(root, "showHit", Q_ARG(QVariant, reward.spent),
+                                          Q_ARG(QVariant, reward.inCredits));
             if (reward.reset) QMetaObject::invokeMethod(root, "showReset");
             if (reward.coffee) QMetaObject::invokeMethod(root, "dropCoffee");
             previous = current;

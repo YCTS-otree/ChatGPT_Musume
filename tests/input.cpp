@@ -126,6 +126,11 @@ int main(int argc, char **argv)
     CHECK(restored.rootObject()->property("mirror").toBool());
     CHECK((restored.position() - view.position()).manhattanLength() <= 2);
     auto *pet = view.rootObject();
+    auto expression = [&] { return pet->property("expression").toString(); };
+    auto *palm = pet->findChild<QQuickItem *>("palm");
+    auto *hits = pet->findChild<QQuickItem *>("hits");
+    QSignalSpy cues(pet, SIGNAL(playEffect(QString)));
+    CHECK(palm && hits && cues.isValid());
     tablet->setProperty("showDate", false);
     QVariantList rows;
     rows << QVariantMap{{"label","5h"},{"value","78%"}} << QVariantMap{{"label","7d"},{"value","55%"}};
@@ -138,6 +143,31 @@ int main(int argc, char **argv)
     auto *testGap = pet->findChild<QQuickItem *>("gap");
     CHECK(view.mask().contains(testGap->mapToScene(testGap->boundingRect().center()).toPoint()));
     CHECK(view.grabWindow().save("forecast-test.png"));
+    CHECK(expression() == "happy");
+    int strokeIndex = 0;
+    auto rub = [&](int moves) {
+        for (int i = 0; i < moves; ++i) {
+            const int x = qRound(view.width() * (++strokeIndex%2 ? 0.72 : 0.78));
+            QTest::mouseMove(&view, {mirrored() ? view.width()-x : x, qRound(view.height()*0.42)});
+            QTest::qWait(33);
+        }
+    };
+    rub(5);
+    CHECK(!palm->isVisible()); // Post-drag cooldown.
+    QTest::qWait(400);
+    rub(24);
+    CHECK(palm->isVisible() && palm->property("mirror").toBool() && expression() == "nervous");
+    CHECK(view.grabWindow().save("pat-right.png"));
+    QTest::qWait(250);
+    CHECK(!palm->isVisible() && expression() == "happy" && cues.isEmpty());
+    CHECK(QMetaObject::invokeMethod(pet, "showHit", Q_ARG(QVariant, 0.03), Q_ARG(QVariant, true)));
+    QTest::qWait(305);
+    CHECK(expression() == "nervous" && cues.size() == 2);
+    CHECK(pet->findChild<QQuickItem *>("flash")->opacity() > 0);
+    CHECK(view.grabWindow().save("hit-credit.png"));
+    QTest::qWait(1300);
+    CHECK(cues.size() == 3 && cues.at(0).at(0) == "hit" && expression() == "happy");
+    CHECK(!hits->property("active").toBool() && !view.mask().isEmpty());
     pet->setProperty("dockRight", false);
     QTest::qWait(90);
     CHECK(pet->property("flipping").toBool());
@@ -145,6 +175,28 @@ int main(int argc, char **argv)
     CHECK(view.grabWindow().save("flip-test.png"));
     QTest::qWait(300);
     CHECK(!mirrored() && !pet->property("flipping").toBool());
+    usage["empty"] = true;
+    pet->setProperty("usageData", usage);
+    CHECK(expression() == "aloof");
+    CHECK(view.grabWindow().save("aloof.png"));
+    rub(25);
+    CHECK(palm->isVisible() && !palm->property("mirror").toBool() && expression() == "nervous");
+    // Encoding large screenshots mid-gesture can outlast the 150 ms idle limit.
+    QImage frames[5];
+    int captured = 0;
+    for (int i = 0; i < 35 && captured < 5; ++i) {
+        rub(1);
+        const int frame = pet->property("patFrame").toInt();
+        CHECK(frame >= 0 && frame < 5 && palm->isVisible());
+        if (frames[frame].isNull()) {
+            frames[frame] = view.grabWindow();
+            ++captured;
+        }
+    }
+    QTest::qWait(220);
+    CHECK(expression() == "aloof");
+    for (int i = 0; i < 5; ++i) CHECK(frames[i].save(QString("pat-%1.png").arg(i)));
+    usage["empty"] = false;
     usage["exhausted"] = true;
     pet->setProperty("usageData", usage);
     CHECK(QMetaObject::invokeMethod(pet, "showReset"));
@@ -152,6 +204,7 @@ int main(int argc, char **argv)
     QTest::qWait(1120);
     CHECK(pet->property("localReset").toBool() && !pet->property("external").toBool());
     CHECK(pet->findChild<QQuickItem *>("coffee")->isVisible());
+    CHECK(expression() == "calm" && cues.size() == 4 && cues.last().at(0) == "feed");
     CHECK(view.grabWindow().save("coffee-test.png"));
     DesktopControls controls(view, docking, true);
     auto &menu = controls.menuWindow();
@@ -161,6 +214,9 @@ int main(int argc, char **argv)
     auto open = [&] {
         QTest::mouseClick(&view, Qt::RightButton, {}, tabletCenter());
         QTest::qWait(110);
+        if (!view.isVisible() || !menu.isVisible() || !area.contains(menu.geometry()))
+            qWarning() << "Menu visibility / placement" << view.isVisible() << menu.isVisible()
+                       << menu.geometry() << "work area" << area << "tablet" << tabletCenter();
         return view.isVisible() && menu.isVisible() && area.contains(menu.geometry());
     };
     auto click = [&](const QString &name) {
@@ -238,7 +294,14 @@ int main(int argc, char **argv)
     CHECK(click("defaultSize") && verifySize(320));
     CHECK(open() && click("date") && tablet->property("showDate").toBool());
     CHECK(open() && click("refresh") && refresh.count() == 1);
+    CHECK(open() && click("sound") && !pet->property("soundEnabled").toBool());
+    CHECK(!settings.value("effects/sound", true).toBool());
+    CHECK(open() && click("hit"));
+    QTest::qWait(390);
+    CHECK(expression() == "nervous" && cues.size() == 4);
+    CHECK(view.grabWindow().save("hit-demo.png"));
     CHECK(open() && click("visibility") && !view.isVisible());
+    CHECK(!hits->property("active").toBool());
     shell(NIN_SELECT);
     CHECK(view.isVisible());
     shell(NIN_SELECT);

@@ -3,13 +3,32 @@
 #include <QBitmap>
 #include <QGuiApplication>
 #include <QMouseEvent>
+#include <QLineF>
 #include <QQuickItem>
 #include <QQuickView>
+#include <QQuickImageProvider>
+#include <QQmlEngine>
 #include <QScreen>
 #include <QSettings>
 #include <algorithm>
 
 namespace {
+// Reuse the hit-test alpha channel for the red silhouette on the software renderer.
+class FlashProvider final : public QQuickImageProvider {
+public:
+    explicit FlashProvider(const QImage &mask) : QQuickImageProvider(Image), alpha(mask) {}
+    QImage requestImage(const QString &, QSize *size, const QSize &requested) override
+    {
+        if (size) *size = alpha.size();
+        QImage red(requested.isValid() ? requested : alpha.size(), QImage::Format_ARGB32_Premultiplied);
+        red.fill(QColor("#ff3022"));
+        red.setAlphaChannel(alpha);
+        return red;
+    }
+private:
+    QImage alpha;
+};
+
 QPoint clampPosition(QPoint pos, QSize size, QRect area)
 {
     const auto last = area.topLeft() + QPoint(area.width() - size.width(), area.height() - size.height());
@@ -52,9 +71,14 @@ QPoint DockPosition::resolve(QSize size, QRect area) const
 PetDock::PetDock(QQuickView &window, const QImage &art, QSettings *preferences)
     : view(window), settings(preferences), alpha(art.convertToFormat(QImage::Format_Alpha8))
 {
+    view.engine()->addImageProvider("flash", new FlashProvider(alpha));
+    patIdle.setSingleShot(true);
+    patIdle.setInterval(150);
+    connect(&patIdle, &QTimer::timeout, this, &PetDock::endPat);
     view.setResizeMode(QQuickView::SizeRootObjectToView);
     QScreen *screen = view.screen();
     if (settings) {
+        view.rootObject()->setProperty("soundEnabled", settings->value("effects/sound", true).toBool());
         const int h = settings->value("appearance/height", defaultHeight).toInt();
         if (h >= minHeight && h <= maxHeight) preferred = h;
         const auto name = settings->value("dock/screen").toString();
@@ -203,10 +227,53 @@ void PetDock::moveTo(QPoint cursor, bool release)
     }
 }
 
+void PetDock::setSoundEnabled(bool enabled)
+{
+    view.rootObject()->setProperty("soundEnabled", enabled);
+    if (settings) settings->setValue("effects/sound", enabled);
+}
+
+void PetDock::endPat()
+{
+    patIdle.stop();
+    rubbing.invalidate();
+    distance = 0;
+    view.rootObject()->setProperty("patting", false);
+}
+
+void PetDock::blockPat()
+{
+    endPat();
+    blocked.start();
+}
+
+void PetDock::stroke(QPoint cursor)
+{
+    if ((blocked.isValid() && blocked.elapsed() < 1160) || view.rootObject()->property("flipping").toBool())
+        return;
+    const auto &shape = view.rootObject()->property("mirror").toBool() ? mirroredMask : normalMask;
+    if (!shape.contains(cursor)) return;
+    if (patIdle.isActive()) {
+        const double step = QLineF(lastPoint, cursor).length();
+        if (!step || step > 120) return;
+        distance += step;
+        if (distance >= 24 && !rubbing.isValid()) rubbing.start();
+        if (rubbing.isValid() && rubbing.elapsed() >= 500)
+            view.rootObject()->setProperty("patting", true);
+    }
+    lastPoint = cursor;
+    patIdle.start();
+}
+
 bool PetDock::eventFilter(QObject *, QEvent *event)
 {
     switch (event->type()) {
+    case QEvent::Leave:
+    case QEvent::Hide:
+        endPat();
+        break;
     case QEvent::MouseButtonPress: {
+        blockPat();
         auto *mouse = static_cast<QMouseEvent *>(event);
         if (mouse->button() == Qt::LeftButton) {
             pressed = true;
@@ -220,9 +287,12 @@ bool PetDock::eventFilter(QObject *, QEvent *event)
         auto *mouse = static_cast<QMouseEvent *>(event);
         if (pressed && mouse->buttons().testFlag(Qt::LeftButton))
             moveTo(mouse->globalPosition().toPoint(), false);
+        else if (!pressed && mouse->buttons() == Qt::NoButton)
+            stroke(mouse->position().toPoint());
         break;
     }
     case QEvent::MouseButtonRelease: {
+        blockPat();
         auto *mouse = static_cast<QMouseEvent *>(event);
         if (pressed && mouse->button() == Qt::LeftButton) {
             pressed = false;

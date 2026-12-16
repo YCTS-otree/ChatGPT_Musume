@@ -74,6 +74,7 @@ QVariantMap Reading::display() const
         rows << QVariantMap{{"label", title}, {"value", QString::number(100 - w.used, 'g', 5) + "%"}};
     }
     return {{"plan", plan}, {"rows", rows}, {"exhausted", exhausted},
+            {"empty", exhausted && !credits.isEmpty() && credits != "Unlimited" && credits.toDouble() <= 0.005},
             {"credits", credits.isEmpty() ? QStringLiteral("--") : credits}, {"banked", banked}};
 }
 
@@ -87,10 +88,19 @@ Reward compareUsage(const Reading &old, const Reading &current)
     const double after = current.credits.toDouble(&b);
     reward.coffee = a && b && after > before;
     reward.reset = old.banked >= 0 && current.banked > old.banked;
+    if (old.exhausted && current.exhausted && a && b && before > after) {
+        reward.inCredits = true;
+        reward.spent = before - after;
+    }
     for (int i = 0; i < 2; ++i) {
         const auto &p = old.windows[i], &q = current.windows[i];
-        if (p.minutes != q.minutes || p.used < 0 || q.used < 0 || q.used >= p.used)
+        if (p.minutes != q.minutes || p.used < 0 || q.used < 0)
             continue;
+        // The same request can advance both windows. Prefer the first that moved
+        // within the same period and never count a rollover as a charge.
+        if (!old.exhausted && !reward.spent && q.used > p.used && p.reset == q.reset)
+            reward.spent = q.used - p.used;
+        if (q.used >= p.used) continue;
         if (q.used == 0 || (p.reset > 0 && q.reset > p.reset))
             reward.reset = true;
         else

@@ -1,5 +1,7 @@
 #include "docking.h"
 #include "desktop.h"
+#include "effects.h"
+#include <QIcon>
 #include "monitor.h"
 #include <QQuickItem>
 #include <QGuiApplication>
@@ -20,6 +22,12 @@ static void preview(QQuickItem *root)
     root->setProperty("usageData", start.display());
     root->setProperty("usageState", "demo");
     root->setProperty("forecast", QVariantMap{{"kind","scheduled"},{"until",QDateTime::currentSecsSinceEpoch()+10}});
+    QTimer::singleShot(1500, root, [=] {
+        auto changed = start;
+        changed.windows[0].used += 3;
+        root->setProperty("usageData", changed.display());
+        QMetaObject::invokeMethod(root, "showHit", Q_ARG(QVariant, 3), Q_ARG(QVariant, false));
+    });
     QTimer::singleShot(4500, root, [=] {
         Reading spent = start;
         spent.windows[0].used = 100;
@@ -44,6 +52,7 @@ int main(int argc, char **argv)
     QGuiApplication app(argc, argv);
     app.setQuitOnLastWindowClosed(false);
     app.setApplicationVersion(MUSUME_VERSION);
+    app.setWindowIcon(QIcon(":/assets/ChatGPT.png"));
     const bool check = app.arguments().contains("--check-ui");
     const bool measure = app.arguments().contains("--measure");
     const bool liveCheck = app.arguments().contains("--live-check");
@@ -63,6 +72,9 @@ int main(int argc, char **argv)
     QSettings preferences(QSettings::IniFormat, QSettings::UserScope, "ChatGPT_Musume", "Musume");
     PetDock docking(view, dragon, check || measure || liveCheck || demo ? nullptr : &preferences);
     dragon = {};
+    Effects sounds(check || measure || liveCheck || app.arguments().contains("--silent") ? 0.f : 0.8f);
+    QObject::connect(view.rootObject(), SIGNAL(playEffect(QString)), &sounds, SLOT(play(QString)));
+    QObject::connect(view.rootObject(), SIGNAL(stopEffects()), &sounds, SLOT(stop()));
     view.show();
     DesktopControls desktop(view, docking, !check && !liveCheck);
     if (!desktop.menuWindow().rootObject()) return 5;

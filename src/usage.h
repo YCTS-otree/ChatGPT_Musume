@@ -22,6 +22,8 @@ struct Reading {
 struct Reward {
     bool coffee = false;
     bool reset = false;
+    double spent = 0;
+    bool inCredits = false;
 };
 
 std::optional<Reading> readUsage(const QJsonObject &result, const QJsonObject &account);

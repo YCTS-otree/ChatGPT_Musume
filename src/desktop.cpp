@@ -13,6 +13,13 @@ namespace {
 constexpr UINT trayMessage = WM_APP + 173;
 constexpr UINT iconId = 1;
 
+void positionMenu(QWindow &menu, QPoint position, QRect area)
+{
+    const QSize size = menu.size();
+    menu.setPosition(qBound(area.left(), position.x(), qMax(area.left(), area.right()+1-size.width())),
+                     qBound(area.top(), position.y(), qMax(area.top(), area.bottom()+1-size.height())));
+}
+
 NOTIFYICONDATAW trayData(QWindow &view)
 {
     NOTIFYICONDATAW data{};
@@ -37,6 +44,12 @@ DesktopControls::DesktopControls(QQuickView &pet, PetDock &dock, bool enableTray
     }
     connect(&menu, &QWindow::activeChanged, this, [this] {
         if (!menu.isActive()) menu.hide();
+    });
+    // On first exposure the platform font metrics and the preset row can change
+    // the popup height after setPosition(), especially at fractional DPI.
+    connect(&menu, &QWindow::heightChanged, this, [this] {
+        if (menu.isVisible())
+            positionMenu(menu, menu.position(), menu.screen()->availableGeometry());
     });
     view.installEventFilter(this);
     if (enableTray) {
@@ -93,6 +106,8 @@ bool DesktopControls::nativeEventFilter(const QByteArray &, void *message, qintp
 
 bool DesktopControls::eventFilter(QObject *, QEvent *event)
 {
+    if (event->type() == QEvent::MouseMove && menu.isVisible())
+        return true;
     if (event->type() == QEvent::MouseButtonRelease) {
         auto *mouse = static_cast<QMouseEvent *>(event);
         if (mouse->button() == Qt::RightButton) {
@@ -107,6 +122,7 @@ bool DesktopControls::eventFilter(QObject *, QEvent *event)
 
 void DesktopControls::openMenu(QPoint position)
 {
+    docking.blockPat();
     auto *panel = menu.rootObject();
     if (!panel) return;
     auto *screen = QGuiApplication::screenAt(position);
@@ -116,6 +132,7 @@ void DesktopControls::openMenu(QPoint position)
     auto *tablet = view.rootObject()->findChild<QQuickItem *>("tablet");
     panel->setProperty("showDate", tablet && tablet->property("showDate").toBool());
     panel->setProperty("petVisible", view.isVisible());
+    panel->setProperty("soundEnabled", view.rootObject()->property("soundEnabled"));
     panel->setProperty("canHide", registered);
     panel->setProperty("stateLabel", view.rootObject()->property("usageState"));
     panel->setProperty("currentRow", -1);
@@ -125,11 +142,9 @@ void DesktopControls::openMenu(QPoint position)
     panel->setProperty("preferredHeightPx", docking.preferredHeight());
     panel->setProperty("actualHeightPx", view.height());
     QMetaObject::invokeMethod(panel, "resetEditor");
-    const auto size = menu.size();
-    const int x = qBound(area.left(), position.x(), qMax(area.left(), area.right()+1-size.width()));
-    const int y = qBound(area.top(), position.y(), qMax(area.top(), area.bottom()+1-size.height()));
-    menu.setPosition(x, y);
+    positionMenu(menu, position, area);
     menu.show();
+    positionMenu(menu, position, area);
     menu.raise();
     SetForegroundWindow(reinterpret_cast<HWND>(menu.winId()));
     menu.requestActivate();
@@ -162,6 +177,11 @@ void DesktopControls::selectAction(const QString &action)
     else if (action == "date") {
         auto *tablet = view.rootObject()->findChild<QQuickItem *>("tablet");
         if (tablet) tablet->setProperty("showDate", !tablet->property("showDate").toBool());
+    } else if (action == "sound") {
+        docking.setSoundEnabled(!view.rootObject()->property("soundEnabled").toBool());
+    } else if (action == "hit") {
+        if (!view.isVisible()) toggleVisible();
+        QMetaObject::invokeMethod(view.rootObject(), "showHit", Q_ARG(QVariant, 3), Q_ARG(QVariant, false));
     } else if (action == "demo") {
         if (!view.isVisible()) toggleVisible();
         QMetaObject::invokeMethod(view.rootObject(), "dropCoffee");

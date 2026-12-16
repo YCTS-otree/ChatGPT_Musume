@@ -4,6 +4,8 @@
 #include <QPoint>
 #include <QRegion>
 #include <QObject>
+#include <QElapsedTimer>
+#include <QTimer>
 
 class QQuickView;
 class QScreen;
@@ -28,6 +30,8 @@ public:
     int heightLimit() const;
     int preferredHeight() const { return preferred; }
     void setHeight(int height);
+    void setSoundEnabled(bool enabled);
+    void blockPat();
 
 private:
     bool eventFilter(QObject *, QEvent *event) override;
@@ -37,6 +41,12 @@ private:
     void updateMask();
     int maskState = -1;
     void moveTo(QPoint cursor, bool release);
+    void stroke(QPoint cursor);
+    void endPat();
+    QTimer patIdle;
+    QElapsedTimer blocked, rubbing;
+    QPoint lastPoint;
+    double distance = 0;
 
     QQuickView &view;
     QSettings *settings;

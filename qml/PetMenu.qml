@@ -5,6 +5,7 @@ Item {
     property bool petVisible: true
     property bool canHide: false
     property bool showDate: false
+    property bool soundEnabled: true
     property string stateLabel: "connecting"
     property int currentRow: -1
     signal activateAction(string action)
@@ -25,9 +26,15 @@ Item {
     function resetEditor() {
         custom.text = String(actualHeightPx)
         custom.deselect()
+        // The first open populates the presets. Resolve their height before
+        // DesktopControls clamps the popup against the work area.
+        presets.forceLayout()
+        sizePanel.forceLayout()
+        entries.forceLayout()
     }
-    readonly property var actions: ["refresh", "date", "demo", "visibility", "exit"]
+    readonly property var actions: ["refresh", "date", "demo", "hit", "sound", "visibility", "exit"]
     readonly property var labels: ["立即刷新额度", showDate ? "显示额度" : "显示日期", "演示咖啡掉落",
+                                   "演示受击", soundEnabled ? "关闭音效" : "开启音效",
                                    petVisible ? "隐藏桌宠" : "显示桌宠", "退出"]
     readonly property int inset: 10
     readonly property int padding: 6
@@ -36,7 +43,7 @@ Item {
     focus: true
 
     function available(i) {
-        return (i !== 3 || canHide) && (i !== 0 || stateLabel !== "demo")
+        return (actions[i] !== "visibility" || canHide) && (actions[i] !== "refresh" || stateLabel !== "demo")
     }
     function move(direction) {
         let i = currentRow < 0 ? (direction > 0 ? -1 : 0) : currentRow
@@ -78,10 +85,19 @@ Item {
             Item {
                 width: entries.width
                 height: title.implicitHeight + 18
+                Image {
+                    id: logo
+                    anchors.left: parent.left
+                    anchors.leftMargin: 9
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 23; height: width
+                    sourceSize: Qt.size(width * Screen.devicePixelRatio, height * Screen.devicePixelRatio)
+                    source: "../assets/ChatGPT.png"
+                }
                 Text {
                     id: title
-                    anchors.left: parent.left
-                    anchors.leftMargin: 11
+                    anchors.left: logo.right
+                    anchors.leftMargin: 6
                     anchors.verticalCenter: parent.verticalCenter
                     text: "ChatGPT Musume"
                     color: "#203170"
@@ -257,9 +273,10 @@ Item {
                 Column {
                     id: row
                     required property int index
+                    readonly property string action: menu.actions[index]
                     width: entries.width
                     Item {
-                        visible: row.index === 0 || row.index === 3
+                        visible: row.action === "refresh" || row.action === "visibility"
                         width: parent.width
                         height: 9
                         Rectangle {
@@ -272,7 +289,7 @@ Item {
                     Rectangle {
                         id: button
                         objectName: "action_" + menu.actions[row.index]
-                        readonly property bool danger: row.index === 4
+                        readonly property bool danger: row.action === "exit"
                         readonly property color ink: danger ? "#b8455c" : "#203170"
                         width: parent.width
                         height: label.implicitHeight + 15
@@ -288,6 +305,8 @@ Item {
                             anchors.leftMargin: 11
                             width: 18; height: 18
                             property bool hidden: !menu.petVisible
+                            property bool sound: menu.soundEnabled
+                            onSoundChanged: requestPaint()
                             onHiddenChanged: requestPaint()
                             onPaint: {
                                 const c = getContext("2d")
@@ -297,19 +316,31 @@ Item {
                                 c.lineJoin = "round"
                                 c.lineCap = "round"
                                 c.beginPath()
-                                if (row.index === 0) {
+                                if (row.action === "refresh") {
                                     c.arc(9,9,6,0.45,5.85)
                                     c.moveTo(14.5,2); c.lineTo(14.5,6.5); c.lineTo(10,6.5)
-                                } else if (row.index === 1) {
+                                } else if (row.action === "date") {
                                     c.roundedRect(2.5,4,13,11.5,2,2)
                                     c.moveTo(6,2); c.lineTo(6,6); c.moveTo(12,2); c.lineTo(12,6)
                                     c.moveTo(3,8.5); c.lineTo(15,8.5)
-                                } else if (row.index === 2) {
+                                } else if (row.action === "demo") {
                                     c.moveTo(2,6); c.lineTo(13,6); c.lineTo(13,10)
                                     c.bezierCurveTo(13,16,2,16,2,10); c.closePath()
                                     c.moveTo(13,7); c.bezierCurveTo(17,6,17,12,13,11)
                                     c.moveTo(5.5,2); c.lineTo(5.5,3.5); c.moveTo(9.5,2); c.lineTo(9.5,3.5)
-                                } else if (row.index === 3) {
+                                } else if (row.action === "hit") {
+                                    c.moveTo(10,1.5); c.lineTo(3,10); c.lineTo(8,10)
+                                    c.lineTo(7,16.5); c.lineTo(15,7); c.lineTo(10,7); c.closePath()
+                                } else if (row.action === "sound") {
+                                    c.moveTo(2,6); c.lineTo(5,6); c.lineTo(9,2.5)
+                                    c.lineTo(9,15.5); c.lineTo(5,12); c.lineTo(2,12); c.closePath()
+                                    if (sound) {
+                                        c.moveTo(12,6); c.quadraticCurveTo(15,9,12,12)
+                                        c.moveTo(14,3.5); c.quadraticCurveTo(19,9,14,14.5)
+                                    } else {
+                                        c.moveTo(12,7); c.lineTo(16,11); c.moveTo(16,7); c.lineTo(12,11)
+                                    }
+                                } else if (row.action === "visibility") {
                                     c.moveTo(1,9); c.quadraticCurveTo(9,-2,17,9)
                                     c.quadraticCurveTo(9,20,1,9)
                                     c.moveTo(11,9); c.arc(9,9,2,0,2*Math.PI)
