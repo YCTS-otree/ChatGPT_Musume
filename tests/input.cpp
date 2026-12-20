@@ -123,10 +123,24 @@ int main(int argc, char **argv)
     QImageReader reader(source.resolved(QUrl("../assets/gpt.png")).toLocalFile());
     const QImage art = reader.read();
     CHECK(!art.isNull());
+    const bool menuScreens = app.arguments().contains("--menu-screens");
+    auto *startupScreen = QGuiApplication::screens().last();
+    if (menuScreens) {
+        settings.setValue("dock/screen", startupScreen->name());
+        settings.setValue("dock/edges", int(Qt::LeftEdge | Qt::BottomEdge));
+        settings.setValue("appearance/height", 128);
+    }
     PetDock docking(view, art, &settings);
     view.show();
     CHECK(QTest::qWaitForWindowExposed(&view));
-    if (app.arguments().contains("--menu-screens")) return checkMenus(view, docking);
+    if (menuScreens) {
+        QTest::qWait(200);
+        qInfo() << "startup" << view.screen()->name() << view.geometry() << "expected" << startupScreen->name();
+        CHECK(view.screen() == startupScreen);
+        CHECK(view.geometry().bottomLeft() == startupScreen->availableGeometry().bottomLeft());
+        CHECK(view.height() == qMin(128, docking.heightLimit()));
+        return checkMenus(view, docking);
+    }
     auto *tablet = view.rootObject()->findChild<QQuickItem *>("tablet");
     CHECK(tablet && !tablet->property("showDate").toBool());
     auto mirrored = [&] { return view.rootObject()->property("mirror").toBool(); };
