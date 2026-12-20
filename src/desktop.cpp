@@ -13,11 +13,15 @@ namespace {
 constexpr UINT trayMessage = WM_APP + 173;
 constexpr UINT iconId = 1;
 
-void positionMenu(QWindow &menu, QPoint position, QRect area)
+void placeMenu(QQuickView &menu, QPoint position, QRect area)
 {
-    const QSize size = menu.size();
-    menu.setPosition(qBound(area.left(), position.x(), qMax(area.left(), area.right()+1-size.width())),
-                     qBound(area.top(), position.y(), qMax(area.top(), area.bottom()+1-size.height())));
+    // A hidden HWND can retain the previous screen's physical size on a DPI
+    // transition. The QML panel is the authoritative size in logical pixels.
+    const QSize size = menu.rootObject()->size().toSize();
+    const QPoint origin(qBound(area.left(), position.x(), qMax(area.left(), area.right()+1-size.width())),
+                        qBound(area.top(), position.y(), qMax(area.top(), area.bottom()+1-size.height())));
+    const QRect bounds(origin, size);
+    if (menu.geometry() != bounds) menu.setGeometry(bounds);
 }
 
 NOTIFYICONDATAW trayData(QWindow &view)
@@ -45,12 +49,14 @@ DesktopControls::DesktopControls(QQuickView &pet, PetDock &dock, bool enableTray
     connect(&menu, &QWindow::activeChanged, this, [this] {
         if (!menu.isActive()) menu.hide();
     });
-    // On first exposure the platform font metrics and the preset row can change
-    // the popup height after setPosition(), especially at fractional DPI.
-    connect(&menu, &QWindow::heightChanged, this, [this] {
+    // Let Windows finish applying DPI and Qt finish layout before refitting.
+    const auto refit = [this] {
         if (menu.isVisible())
-            positionMenu(menu, menu.position(), menu.screen()->availableGeometry());
-    });
+            placeMenu(menu, menu.position(), menu.screen()->availableGeometry());
+    };
+    connect(&menu, &QWindow::widthChanged, this, refit, Qt::QueuedConnection);
+    connect(&menu, &QWindow::heightChanged, this, refit, Qt::QueuedConnection);
+    connect(&menu, &QWindow::screenChanged, this, refit, Qt::QueuedConnection);
     view.installEventFilter(this);
     if (enableTray) {
         trayWindow = view.winId();
@@ -142,9 +148,9 @@ void DesktopControls::openMenu(QPoint position)
     panel->setProperty("preferredHeightPx", docking.preferredHeight());
     panel->setProperty("actualHeightPx", view.height());
     QMetaObject::invokeMethod(panel, "resetEditor");
-    positionMenu(menu, position, area);
+    placeMenu(menu, position, area);
     menu.show();
-    positionMenu(menu, position, area);
+    placeMenu(menu, position, area);
     menu.raise();
     SetForegroundWindow(reinterpret_cast<HWND>(menu.winId()));
     menu.requestActivate();

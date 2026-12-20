@@ -33,6 +33,50 @@ static void drag(QQuickView &view, QPoint target)
     QTest::qWait(360);
 }
 
+// Exercise the native popup on every monitor, starting on the secondary one.
+// A logical geometry check alone misses a backing store drawn at the wrong DPI.
+static int checkMenus(QQuickView &view, PetDock &dock)
+{
+    DesktopControls controls(view, dock, true);
+    auto &menu = controls.menuWindow();
+    QSignalSpy quit(&controls, &DesktopControls::exitRequested);
+    const auto screens = QGuiApplication::screens();
+    dock.setHeight(128);
+    for (int i = 0; i < screens.size() * 2; ++i) {
+        auto *screen = screens.at((i + 1) % screens.size());
+        const auto area = screen->availableGeometry();
+        view.setScreen(screen);
+        view.setPosition(area.bottomRight() - QPoint(view.width()-1, view.height()-1));
+        QTest::qWait(250);
+        CHECK(view.screen() == screen);
+        QTest::mouseClick(&view, Qt::RightButton, {}, QPoint(view.width()/2, view.height()/2));
+        CHECK(QTest::qWaitForWindowExposed(&menu));
+        QTest::qWait(250);
+        const auto *panel = menu.rootObject();
+        const auto *button = action(menu.rootObject(), "exit");
+        CHECK(panel && button);
+        const auto target = panel->size().toSize();
+        const auto dpi = screen->devicePixelRatio();
+        RECT client{};
+        CHECK(GetClientRect(reinterpret_cast<HWND>(menu.winId()), &client));
+        const QSize actual(client.right, client.bottom);
+        const auto frame = menu.grabWindow();
+        qInfo() << "open" << i << area << "DPR" << dpi << menu.devicePixelRatio()
+                << "window" << menu.geometry() << "panel" << target << "client" << actual
+                << "frame" << frame.size() << "root" << menu.contentItem()->size();
+        CHECK(frame.save(QString("popup-%1.png").arg(i)));
+        const auto point = button->mapToScene(QPointF(button->width()*0.8,button->height()/2));
+        const auto sample = (point * dpi).toPoint();
+        CHECK(menu.screen() == screen && area.contains(menu.geometry()));
+        CHECK(menu.size() == target && actual == target * dpi && frame.size() == actual);
+        CHECK(frame.rect().contains(sample) && frame.pixelColor(sample).lightness() > 200);
+        QTest::mouseClick(&menu, Qt::LeftButton, {}, point.toPoint());
+        QTest::qWait(70);
+        CHECK(!menu.isVisible() && quit.count() == i+1);
+    }
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     QGuiApplication app(argc, argv);
@@ -82,6 +126,7 @@ int main(int argc, char **argv)
     PetDock docking(view, art, &settings);
     view.show();
     CHECK(QTest::qWaitForWindowExposed(&view));
+    if (app.arguments().contains("--menu-screens")) return checkMenus(view, docking);
     auto *tablet = view.rootObject()->findChild<QQuickItem *>("tablet");
     CHECK(tablet && !tablet->property("showDate").toBool());
     auto mirrored = [&] { return view.rootObject()->property("mirror").toBool(); };
