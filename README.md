@@ -1,6 +1,10 @@
 # ChatGPT Musume
 
-Windows x64 桌宠，使用 C++20、Qt Quick 和透明 PNG。平板默认显示 Codex 用量，双击角色切换日期，再次双击返回。立绘来自 DSH-DaFeiYu-Desktop-Pet / Andromedahk，fork 自 VK-1，经 TsukiKenga 项目取得。[素材来源和许可](THIRD_PARTY_NOTICES.md)
+ChatGPT Musume 是受 [VK-1](https://github.com/VKmich16/VK-1) 启发、独立维护的 GPT 版 Windows x64 桌宠。GPT 龙娘手中的平板默认显示 Codex 用量，双击角色可在用量和日期之间切换。
+
+想在桌面查看 DeepSeek 余额？欢迎体验 [VKmich16 的 VK-1 原版桌宠](https://github.com/VKmich16/VK-1)，支持 Windows 和 macOS。
+
+本项目使用 C++20、Qt Quick 和透明 PNG。立绘来自 Andromedahk 的 DSH-DaFeiYu-Desktop-Pet（由 VK-1 派生），经 TsukiKenga 项目取得。[素材来源和许可](THIRD_PARTY_NOTICES.md)
 
 ## 启动与托盘
 
